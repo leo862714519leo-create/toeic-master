@@ -2197,6 +2197,123 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
     }
   });
 
+  // ==================== PWA INSTALLABILITY & SERVICE WORKER ====================
+
+  let deferredInstallPrompt = null;
+
+  function isStandaloneApp() {
+    return (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true
+    );
+  }
+
+  function syncInstallButtonVisibility() {
+    const btn = document.getElementById("btn-install-pwa");
+    if (!btn) return;
+    btn.style.display = isStandaloneApp() ? "none" : "inline-flex";
+  }
+
+  function initPwaSupport() {
+    syncInstallButtonVisibility();
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch((err) => {
+        console.warn("Service worker registration skipped:", err);
+      });
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      syncInstallButtonVisibility();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      syncInstallButtonVisibility();
+      closeInstallModal();
+      showToast("🎉 已成功將「多益 990」安裝為獨立應用程式！");
+    });
+  }
+
+  async function triggerPwaInstall() {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+      if (choice && choice.outcome === "accepted") {
+        deferredInstallPrompt = null;
+      }
+      return;
+    }
+
+    // Device-aware step-by-step guide (for iOS Safari, LINE/FB WebView, or browsers after prompt dismissal)
+    const ua = navigator.userAgent || "";
+    const isLineOrInApp = /Line\/|FBAN|FBAV|Instagram/i.test(ua);
+    const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isAndroid = /Android/i.test(ua);
+
+    let guideHtml = "";
+    if (isLineOrInApp) {
+      guideHtml = `
+        <div style="background:var(--amber-soft); border:1px solid var(--amber-border); padding:12px 14px; border-radius:10px; margin-bottom:14px; font-size:0.86rem; color:hsl(30, 80%, 24%);">
+          <strong>⚠️ 你目前在 LINE／社群軟體的內建視窗中</strong>，內建視窗會封鎖手機安裝 App 的功能！
+        </div>
+        <ol style="padding-left:20px; font-size:0.9rem; display:grid; gap:10px; color:var(--ink-primary);">
+          <li>請先點擊畫面右下角（或右上角）的選單圖示，選擇 <strong>「以預設瀏覽器開啟」</strong>（iPhone 會打開 Safari、Android 會打開 Chrome）。</li>
+          <li>切換到外部瀏覽器後，再點一次右上角的 <strong>「📲 安裝 App」</strong>（iPhone 請點下方「分享 ⍐ → 加入主畫面」），就能安裝成全螢幕獨立 App 了！</li>
+        </ol>`;
+    } else if (isIOS) {
+      guideHtml = `
+        <p style="font-size:0.88rem; color:var(--ink-secondary); margin-bottom:12px;">
+          Apple 規定 iPhone / iPad 需透過 Safari 的選單安裝 Web App（安裝後打開就是<strong>全螢幕獨立 App，沒有網址列，且支援離線刷題</strong>）：
+        </p>
+        <ol style="padding-left:20px; font-size:0.9rem; display:grid; gap:10px; color:var(--ink-primary);">
+          <li>點擊 Safari 底部（或頂部）工具列的 <strong>「分享」圖示（方框向上箭頭 ⍐）</strong>。</li>
+          <li>在選單往下滑，點選 <strong>「加入主畫面（Add to Home Screen）」</strong>，再點右上角「新增」即完成安裝！</li>
+        </ol>`;
+    } else if (isAndroid) {
+      guideHtml = `
+        <p style="font-size:0.88rem; color:var(--ink-secondary); margin-bottom:12px;">
+          本網站已支援 Android 原生 <strong>PWA 獨立應用程式安裝</strong>（非一般書籤捷徑）：
+        </p>
+        <ol style="padding-left:20px; font-size:0.9rem; display:grid; gap:10px; color:var(--ink-primary);">
+          <li>請點擊 Chrome / Edge 瀏覽器右上角的 <strong>「⋮」選單</strong>。</li>
+          <li>點選 <strong>「安裝應用程式（Install app）」</strong>（或「加到主畫面 → 安裝」），系統就會把 <strong>多益 990</strong> 正式安裝進你的手機應用程式清單中！</li>
+        </ol>`;
+    } else {
+      guideHtml = `
+        <p style="font-size:0.88rem; color:var(--ink-secondary); margin-bottom:12px;">
+          本網站已支援 <strong>PWA 獨立桌面應用程式安裝</strong>：
+        </p>
+        <ol style="padding-left:20px; font-size:0.9rem; display:grid; gap:10px; color:var(--ink-primary);">
+          <li>請看 Chrome / Edge <strong>網址列最右邊</strong>，點擊 <strong>「安裝（螢幕帶下載箭頭）」圖示</strong>；或點右上角「⋮」選單 →「儲存並分享 / 應用程式」→ <strong>「安裝 TOEIC Master Pro」</strong>。</li>
+          <li>手機若要安裝：Android 用 Chrome 打開點右上角「📲 安裝 App」即可一鍵安裝；iPhone 用 Safari 打開點「分享 → 加入主畫面」即為全螢幕獨立 App！</li>
+        </ol>`;
+    }
+
+    const body = document.getElementById("install-modal-body");
+    body.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <img src="./icons/icon-192.png" alt="多益 990 App 圖示" style="width:42px; height:42px; border-radius:10px;" />
+          <div>
+            <h2 id="modal-install-title" class="section-heading" style="margin-bottom:0;">📲 安裝「多益 990」獨立 App</h2>
+            <span style="font-size:0.77rem; color:var(--ink-muted);">全螢幕無網址列 • 自動存檔 • 支援離線刷題</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-subtle btn-sm" onclick="App.closeInstallModal()">✕ 關閉</button>
+      </div>
+      ${guideHtml}
+    `;
+    document.getElementById("install-modal").classList.add("open");
+  }
+
+  function closeInstallModal() {
+    const el = document.getElementById("install-modal");
+    if (el) el.classList.remove("open");
+  }
+
   // Expose public controller methods
   window.App = {
     switchView,
@@ -2234,7 +2351,9 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
     testApiConnection,
     fetchAvailableModels,
     exportBackupJson,
-    importBackupJson
+    importBackupJson,
+    triggerPwaInstall,
+    closeInstallModal
   };
 
   // Boot application
@@ -2242,5 +2361,6 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
     populateConceptDropdowns();
     updateGlobalCounters();
     renderPracticeView();
+    initPwaSupport();
   });
 })();
