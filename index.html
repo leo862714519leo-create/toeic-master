@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TOEIC Master Pro — AI 無限出題與跨題知識關聯多益實戰系統</title>
+  <meta name="description" content="結合 AI 弱點追擊無限出題、跨題考點知識圖譜關聯、聽力多國口音朗讀、Part 2-7 全題型詳解、錯題本與 SRS 間隔記憶單字卡的多益實戰學習平台。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Ctext x='50%25' y='56%25' text-anchor='middle' fill='%23ffffff' font-family='monospace' font-weight='700' font-size='24'%3E990%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Sticky Header -->
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <div class="brand-mark">
+        <div class="brand-emblem" aria-hidden="true">990</div>
+        <div>
+          <h1 class="brand-title">TOEIC Master Pro</h1>
+          <p class="brand-subtitle">AI 弱點追擊無限出題 • 跨題考點與單字關聯學習系統</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="metric-chip" title="累積總作答正確率">
+          正確率 <strong id="hdr-accuracy">0%</strong>
+        </div>
+        <div class="metric-chip" title="錯題本中尚未連續答對 2 次的題目數">
+          待攻克錯題 <strong id="hdr-wrong-count">0</strong>
+        </div>
+        <div class="metric-chip" title="目前總題庫數量（含內建與 AI 永久保存題）">
+          總題庫 <strong id="hdr-bank-count">0</strong>
+        </div>
+        <button type="button" id="btn-open-settings" class="api-status-btn" onclick="App.openSettingsModal()">
+          <span id="hdr-api-dot" class="status-dot"></span>
+          <span id="hdr-api-label">AI 金鑰與備份</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Primary Navigation -->
+  <nav class="nav-strip" aria-label="主要功能導覽">
+    <div class="nav-tabs">
+      <button type="button" id="tab-btn-practice" class="nav-tab active" onclick="App.switchView('practice')">
+        📝 實戰刷題 <span class="tab-count" id="nav-count-practice">0</span>
+      </button>
+      <button type="button" id="tab-btn-ai" class="nav-tab" onclick="App.switchView('ai')">
+        ✨ AI 無限出題 <span class="tab-count" id="nav-count-ai">0</span>
+      </button>
+      <button type="button" id="tab-btn-review" class="nav-tab" onclick="App.switchView('review')">
+        📕 錯題本與考點圖譜 <span class="tab-count" id="nav-count-review">0</span>
+      </button>
+      <button type="button" id="tab-btn-vocab" class="nav-tab" onclick="App.switchView('vocab')">
+        🗂️ 關聯單字卡 (SRS) <span class="tab-count" id="nav-count-vocab">0</span>
+      </button>
+      <button type="button" id="tab-btn-mock" class="nav-tab" onclick="App.switchView('mock')">
+        ⏱️ 限時模擬考
+      </button>
+    </div>
+  </nav>
+
+  <!-- Main Workspace -->
+  <main class="main-shell">
+    <!-- ==================== VIEW 1: PRACTICE CENTER ==================== -->
+    <section id="view-practice" class="view-panel active" aria-labelledby="tab-btn-practice">
+      <div class="two-col-layout">
+        <div class="panel-card">
+          <!-- Filters Toolbar -->
+          <div class="toolbar-row">
+            <div class="pill-group" id="part-filter-pills">
+              <button type="button" class="filter-pill active" data-part="all" onclick="App.setPartFilter('all')">全部題型</button>
+              <button type="button" class="filter-pill" data-part="part2" onclick="App.setPartFilter('part2')">🎧 Part 2 應答</button>
+              <button type="button" class="filter-pill" data-part="part3" onclick="App.setPartFilter('part3')">🎧 Part 3 對話</button>
+              <button type="button" class="filter-pill" data-part="part5" onclick="App.setPartFilter('part5')">📝 Part 5 單句</button>
+              <button type="button" class="filter-pill" data-part="part6" onclick="App.setPartFilter('part6')">📄 Part 6 段落</button>
+              <button type="button" class="filter-pill" data-part="part7" onclick="App.setPartFilter('part7')">📖 Part 7 閱讀</button>
+              <button type="button" class="filter-pill" data-part="ai" onclick="App.setPartFilter('ai')">✨ AI 擴充題</button>
+              <button type="button" class="filter-pill" data-part="wrong" onclick="App.setPartFilter('wrong')">📕 只刷錯題</button>
+            </div>
+
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <select id="select-concept-filter" class="select-input" aria-label="依考點篩選題目" onchange="App.setConceptFilter(this.value)">
+                <option value="all">所有考點標籤（全部）</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Active Question Stage -->
+          <div id="practice-stage"></div>
+        </div>
+
+        <!-- Right Sidebar: Weakness Quick-Action & Question Navigator -->
+        <aside>
+          <div class="side-card">
+            <h2 class="section-heading">🎯 智慧弱點雷達</h2>
+            <p class="section-desc" style="margin-bottom:10px;">系統即時追蹤你的錯題考點，隨時針對弱項生成變體追擊題。</p>
+            <div id="sidebar-weakness-box"></div>
+            <button type="button" id="btn-sidebar-ai-chase" class="btn btn-primary" style="width:100%; margin-top:12px;" onclick="App.quickChaseWeakness()">
+              ✨ 依目前弱點 AI 追擊出題
+            </button>
+          </div>
+
+          <div class="side-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <h2 class="section-heading" style="margin-bottom:0;">題號快速導覽</h2>
+              <span class="q-counter" id="nav-grid-summary">0 / 0</span>
+            </div>
+            <p style="font-size:0.76rem; color:var(--ink-muted); margin-bottom:10px;">
+              🟩 已答對 • 🟥 曾答錯待攻克 • ⬜ 未作答 • ★ AI題
+            </p>
+            <div id="question-nav-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(46px, 1fr)); gap:6px; max-height:300px; overflow-y:auto;"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: AI INFINITE GENERATOR ==================== -->
+    <section id="view-ai" class="view-panel" aria-labelledby="tab-btn-ai">
+      <div class="two-col-layout">
+        <div class="panel-card">
+          <h2 class="section-heading">✨ AI 關聯式無限出題工作坊</h2>
+          <p class="section-desc">
+            每一道由 AI 生成的新題目皆包含<strong>完整中譯、四選項逐一對錯詳解、考點知識圖譜標籤與核心單字綁定</strong>，並永久寫入你的本地題庫與過去錯題雙向串聯。
+          </p>
+
+          <div class="ai-mode-cards">
+            <div id="ai-card-adaptive" class="ai-mode-card selected" onclick="App.selectAiMode('adaptive')">
+              <h3>🎯 模式 A：歷史弱點追擊出題（推薦）</h3>
+              <p>自動讀取你過去答錯的原題、低正確率考點與不熟單字，專門設計「同考點延伸變體題」，並在題目上標註來源錯題關聯。</p>
+            </div>
+            <div id="ai-card-custom" class="ai-mode-card" onclick="App.selectAiMode('custom')">
+              <h3>🌐 模式 B：指定題型與商務主題出題</h3>
+              <p>自由指定聽力或閱讀題型、目標分數難度、特定文法考點或產業情境（如科技業採購、航空差旅、財報會議）。</p>
+            </div>
+          </div>
+
+          <!-- Adaptive Context Preview -->
+          <div id="ai-adaptive-context-box" class="relation-network-box" style="margin-bottom:18px;"></div>
+
+          <!-- Generator Controls -->
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="ai-select-part">生成題型</label>
+              <select id="ai-select-part" class="select-input">
+                <option value="part5">📝 Part 5 單句填空（文法與商務單字）</option>
+                <option value="part2">🎧 Part 2 聽力應答問題（含語音朗讀腳本）</option>
+                <option value="part7">📖 Part 7 商務閱讀測驗題組（短文＋2題）</option>
+              </select>
+            </div>
+
+            <div class="form-field">
+              <label for="ai-select-level">目標分數難度</label>
+              <select id="ai-select-level" class="select-input">
+                <option value="600">600+ 核心基礎</option>
+                <option value="780" selected>780+ 藍綠證書進階</option>
+                <option value="900">900+ 金色證書高難度陷阱</option>
+              </select>
+            </div>
+
+            <div class="form-field">
+              <label for="ai-select-count">單次生成題數</label>
+              <select id="ai-select-count" class="select-input">
+                <option value="2">2 題（快速精準追擊）</option>
+                <option value="3" selected>3 題（標準練習組）</option>
+                <option value="5">5 題（深度強化組）</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="ai-custom-fields" style="display:none; margin-bottom:16px;">
+            <div class="form-grid">
+              <div class="form-field">
+                <label for="ai-select-concept">指定強化考點</label>
+                <select id="ai-select-concept" class="select-input"></select>
+              </div>
+              <div class="form-field">
+                <label for="ai-input-scenario">自訂商務情境關鍵字（選填）</label>
+                <input type="text" id="ai-input-scenario" class="text-input" placeholder="例如：半導體供應鏈延誤、跨國視訊會議、飯店客訴補償..." />
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <button type="button" id="btn-generate-ai" class="btn btn-primary" onclick="App.generateAiQuestions(false)">
+              ✨ 使用 Gemini API 立即生成新題並寫入題庫
+            </button>
+            <button type="button" id="btn-generate-demo" class="btn btn-amber" onclick="App.generateAiQuestions(true)">
+              ⚡ 免金鑰體驗：依我的紀錄立即產生弱點追擊題
+            </button>
+            <button type="button" id="btn-config-key-inline" class="btn btn-secondary" onclick="App.openSettingsModal()">
+              🔑 設定 API Key
+            </button>
+          </div>
+
+          <div id="ai-generation-status" style="margin-top:14px; font-size:0.86rem; color:var(--ink-secondary);"></div>
+        </div>
+
+        <aside>
+          <div class="side-card">
+            <h2 class="section-heading">📚 已永久保存的 AI 題庫</h2>
+            <p class="section-desc">所有生成過的題目皆保存在本機資料庫中，可隨時點擊跳轉練習，或透過右上角備份匯出。</p>
+            <div id="ai-saved-list" class="related-q-list" style="max-height:420px; overflow-y:auto;"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: WRONG NOTEBOOK & CONCEPT GRAPH ==================== -->
+    <section id="view-review" class="view-panel" aria-labelledby="tab-btn-review">
+      <div class="stat-summary-grid">
+        <div class="stat-tile">
+          <div class="stat-tile-label">累積作答總次數</div>
+          <div class="stat-tile-value" id="rev-stat-attempts">0</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">累積整體正確率</div>
+          <div class="stat-tile-value" id="rev-stat-acc">0%</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">待攻克錯題（需連對2次）</div>
+          <div class="stat-tile-value" id="rev-stat-wrong" style="color:var(--danger);">0</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">已攻克畢業錯題</div>
+          <div class="stat-tile-value" id="rev-stat-mastered" style="color:var(--success);">0</div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="toolbar-row">
+          <div class="pill-group" id="review-subtabs">
+            <button type="button" class="filter-pill active" data-sub="wrong" onclick="App.switchReviewSubtab('wrong')">📕 待攻克錯題本</button>
+            <button type="button" class="filter-pill" data-sub="concepts" onclick="App.switchReviewSubtab('concepts')">🕸️ 18 大考點掌握度圖譜</button>
+            <button type="button" class="filter-pill" data-sub="history" onclick="App.switchReviewSubtab('history')">🕒 完整作答時間軸</button>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" id="btn-practice-all-wrong" class="btn btn-primary btn-sm" onclick="App.startWrongOnlySession()">
+              🚀 進入錯題訂正專場
+            </button>
+          </div>
+        </div>
+
+        <div id="review-content-area"></div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: SRS RELATIONAL VOCABULARY ==================== -->
+    <section id="view-vocab" class="view-panel" aria-labelledby="tab-btn-vocab">
+      <div class="two-col-layout">
+        <div class="panel-card">
+          <div class="toolbar-row">
+            <div class="pill-group" id="vocab-theme-pills"></div>
+            <span class="q-counter" id="vocab-counter-label">1 / 22</span>
+          </div>
+
+          <div id="vocab-card-stage"></div>
+        </div>
+
+        <aside>
+          <div class="side-card">
+            <h2 class="section-heading">🧠 SRS 間隔記憶統計</h2>
+            <p class="section-desc">評估單字熟悉度後，系統自動安排下次複習時間，並可從每張單字卡反查所有出現過該字的題目原句。</p>
+            <div id="vocab-srs-summary" style="display:grid; gap:8px; font-size:0.85rem;"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 5: TIMED MOCK EXAM ==================== -->
+    <section id="view-mock" class="view-panel" aria-labelledby="tab-btn-mock">
+      <div class="panel-card" id="mock-container"></div>
+    </section>
+  </main>
+
+  <!-- ==================== SETTINGS, API KEY & BACKUP MODAL ==================== -->
+  <div id="settings-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h2 id="modal-settings-title" class="section-heading" style="margin-bottom:0;">🔑 AI 出題引擎設定與學習備份</h2>
+        <button type="button" id="btn-close-settings" class="btn btn-subtle btn-sm" onclick="App.closeSettingsModal()">✕ 關閉</button>
+      </div>
+
+      <div style="margin-bottom:18px; padding-bottom:18px; border-bottom:1px solid var(--border-subtle);">
+        <label for="input-gemini-key" style="display:block; font-size:0.84rem; font-weight:700; margin-bottom:6px;">
+          Google Gemini API Key（用於無限生成新題）
+        </label>
+        <p style="font-size:0.79rem; color:var(--ink-muted); margin-bottom:10px;">
+          金鑰<strong>僅儲存在你個人瀏覽器的 localStorage 中</strong>，直接由你的瀏覽器連線至 Google 官方 API，絕不會上傳至 GitHub 或任何第三方伺服器。可至
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--brand); font-weight:600;">Google AI Studio</a> 免費取得。
+        </p>
+        <input type="password" id="input-gemini-key" class="text-input" style="width:100%; margin-bottom:10px;" placeholder="貼上 AIzaSy... 開頭的 Gemini API Key" />
+
+        <div class="form-field" style="margin-bottom:12px;">
+          <label for="select-gemini-model">選用 Gemini 模型</label>
+          <select id="select-gemini-model" class="select-input">
+            <option value="gemini-2.5-flash">gemini-2.5-flash（速度快、免費額度高，推薦）</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro（深度推理與高難度雙篇閱讀）</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash（相容備援模型）</option>
+          </select>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-save-api-key" class="btn btn-primary btn-sm" onclick="App.saveApiSettings()">💾 儲存金鑰設定</button>
+          <button type="button" id="btn-test-api-key" class="btn btn-secondary btn-sm" onclick="App.testApiConnection()">🔌 測試連線</button>
+          <button type="button" id="btn-clear-api-key" class="btn btn-subtle btn-sm" onclick="App.clearApiKey()">清除金鑰</button>
+        </div>
+        <div id="api-test-feedback" style="margin-top:8px; font-size:0.8rem;"></div>
+      </div>
+
+      <div>
+        <h3 style="font-size:0.92rem; font-weight:700; margin-bottom:6px;">💾 永久紀錄匯出與跨裝置匯入</h3>
+        <p style="font-size:0.79rem; color:var(--ink-muted); margin-bottom:12px;">
+          一鍵將你的「所有 AI 生成題庫 + 歷次作答紀錄 + 錯題本進度 + SRS 單字記憶排程」打包下載成 JSON 備份檔，換手機或換電腦隨時匯入接續學習。
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-export-json" class="btn btn-secondary btn-sm" onclick="App.exportBackupJson()">⬇️ 匯出完整學習備份 (.json)</button>
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+            ⬆️ 匯入備份檔 (.json)
+            <input type="file" id="input-import-json" accept=".json" style="display:none;" onchange="App.importBackupJson(event)" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Vocab Popover Modal -->
+  <div id="vocab-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-vocab-word">
+    <div class="modal-card" id="vocab-modal-body"></div>
+  </div>
+
+  <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
+
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
