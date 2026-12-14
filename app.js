@@ -29,22 +29,40 @@
     part7: "Part 7 閱讀測驗"
   };
 
+  const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+  const RETIRED_MODELS = new Set([
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.0-flash",
+    "gemini-1.5-flash",
+    "gemini-1.5-pro",
+    "gemini-3.5-flash"
+  ]);
+
+  function normalizeModelId(m) {
+    const clean = String(m || "").replace(/^models\//, "").trim();
+    if (!clean || RETIRED_MODELS.has(clean)) return DEFAULT_GEMINI_MODEL;
+    return clean;
+  }
+
   // Initial state loader
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const mergedSettings = Object.assign(
+          { accent: "en-US", rate: 1.0, model: DEFAULT_GEMINI_MODEL },
+          parsed.settings || {}
+        );
+        mergedSettings.model = normalizeModelId(mergedSettings.model);
         return {
           customQuestions: Array.isArray(parsed.customQuestions) ? parsed.customQuestions : [],
           customVocab: Array.isArray(parsed.customVocab) ? parsed.customVocab : [],
           attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
           questionStats: parsed.questionStats || {},
           srsState: parsed.srsState || {},
-          settings: Object.assign(
-            { accent: "en-US", rate: 1.0, model: "gemini-2.5-flash" },
-            parsed.settings || {}
-          )
+          settings: mergedSettings
         };
       }
     } catch (e) {
@@ -56,7 +74,7 @@
       attempts: [],
       questionStats: {},
       srsState: {},
-      settings: { accent: "en-US", rate: 1.0, model: "gemini-2.5-flash" }
+      settings: { accent: "en-US", rate: 1.0, model: DEFAULT_GEMINI_MODEL }
     };
   }
 
@@ -1155,28 +1173,17 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
   ]
 }`;
 
-      const modelName = state.settings.model || "gemini-2.5-flash";
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.75,
-              responseMimeType: "application/json"
-            }
-          })
+      const modelName = normalizeModelId(state.settings.model);
+      const { data, usedModel, switchedFrom } = await callGeminiWithFallback(apiKey, modelName, {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.75,
+          responseMimeType: "application/json"
         }
-      );
-
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        throw new Error(errData?.error?.message || `HTTP ${resp.status}`);
+      });
+      if (switchedFrom) {
+        showToast(`已自動切換至最新可用模型：${usedModel}`);
       }
-
-      const data = await resp.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
       const parsed = JSON.parse(rawText);
 
@@ -1937,9 +1944,136 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
 
   // ==================== SETTINGS MODAL & JSON BACKUP EXPORT / IMPORT ====================
 
+  function ensureModelOption(modelId, labelText) {
+    const sel = document.getElementById("select-gemini-model");
+    if (!sel || !modelId) return;
+    const exists = Array.from(sel.options).some((opt) => opt.value === modelId);
+    if (!exists) {
+      const opt = document.createElement("option");
+      opt.value = modelId;
+      opt.textContent = labelText || modelId;
+      sel.insertBefore(opt, sel.firstChild);
+    }
+  }
+
+  async function callGeminiWithFallback(apiKey, requestedModel, bodyObj) {
+    const primary = normalizeModelId(requestedModel);
+    const sendReq = async (m) => {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyObj)
+        }
+      );
+      const payload = await resp.json().catch(() => ({}));
+      return { ok: resp.ok, status: resp.status, payload };
+    };
+
+    const first = await sendReq(primary);
+    if (first.ok) {
+      return { data: first.payload, usedModel: primary, switchedFrom: null };
+    }
+
+    const errMsg = first.payload?.error?.message || `HTTP ${first.status}`;
+    // Detect if Google explicitly suggests a replacement model (e.g., "use models/gemini-3.5-flash-lite")
+    const suggestedMatch = errMsg.match(/use\s+models\/([a-zA-Z0-9._-]+)/i);
+    let fallback = suggestedMatch ? suggestedMatch[1] : null;
+    if (!fallback && /no longer available|not found|deprecated|not supported/i.test(errMsg)) {
+      if (primary !== DEFAULT_GEMINI_MODEL) fallback = DEFAULT_GEMINI_MODEL;
+    }
+
+    if (fallback && fallback !== primary) {
+      const second = await sendReq(fallback);
+      if (second.ok) {
+        state.settings.model = fallback;
+        saveState();
+        ensureModelOption(fallback, `${fallback}（官方自動切換推薦模型）`);
+        const sel = document.getElementById("select-gemini-model");
+        if (sel) sel.value = fallback;
+        return { data: second.payload, usedModel: fallback, switchedFrom: primary };
+      }
+    }
+
+    throw new Error(errMsg);
+  }
+
+  async function fetchAvailableModels() {
+    const key = (document.getElementById("input-gemini-key").value || getApiKey()).trim();
+    const fb = document.getElementById("api-test-feedback");
+    if (!key) {
+      fb.innerHTML = `<span style="color:var(--danger);">請先在上方貼上 Gemini API Key 再載入可用模型清單。</span>`;
+      return;
+    }
+    fb.innerHTML = `⏳ 正在向 Google 伺服器查詢此帳號支援的最新模型清單...`;
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+      }
+      const excludePattern = /(-tts|-image|-live|-transcribe|embedding|aqa|imagen|veo|banana|genie|robotics|audio)/i;
+      const models = (data.models || [])
+        .filter((m) => {
+          const name = String(m.name || "");
+          const methods = m.supportedGenerationMethods || [];
+          const shortId = name.replace(/^models\//, "");
+          return (
+            name.startsWith("models/gemini-") &&
+            methods.includes("generateContent") &&
+            !RETIRED_MODELS.has(shortId) &&
+            !excludePattern.test(shortId)
+          );
+        })
+        .map((m) => ({
+          id: m.name.replace(/^models\//, ""),
+          displayName: m.displayName || m.name.replace(/^models\//, "")
+        }));
+
+      if (models.length === 0) {
+        throw new Error("未查找到支援文字生成的模型");
+      }
+
+      // Sort so gemini-3.5-flash-lite appears first for free tier reliability
+      models.sort((a, b) => {
+        if (a.id === DEFAULT_GEMINI_MODEL) return -1;
+        if (b.id === DEFAULT_GEMINI_MODEL) return 1;
+        return b.id.localeCompare(a.id);
+      });
+
+      const sel = document.getElementById("select-gemini-model");
+      const current = normalizeModelId(sel.value || state.settings.model);
+      sel.innerHTML = "";
+      models.forEach((m) => {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent =
+          m.id === DEFAULT_GEMINI_MODEL
+            ? `${m.id}（${m.displayName} • 免費版首選推薦）`
+            : `${m.id}（${m.displayName}）`;
+        sel.appendChild(opt);
+      });
+
+      const pick = models.some((m) => m.id === current) ? current : models[0].id;
+      sel.value = pick;
+      state.settings.model = pick;
+      saveState();
+
+      fb.innerHTML = `<span style="color:var(--success); font-weight:700;">✅ 已載入 ${models.length} 個可用模型，並選取 ${esc(pick)}！現在可點「🔌 測試連線」。</span>`;
+    } catch (e) {
+      fb.innerHTML = `<span style="color:var(--danger);">❌ 載入模型失敗：${esc(e.message)}</span>`;
+    }
+  }
+
   function openSettingsModal() {
     document.getElementById("input-gemini-key").value = getApiKey();
-    document.getElementById("select-gemini-model").value = state.settings.model || "gemini-2.5-flash";
+    const activeModel = normalizeModelId(state.settings.model);
+    state.settings.model = activeModel;
+    ensureModelOption(activeModel);
+    document.getElementById("select-gemini-model").value = activeModel;
     document.getElementById("api-test-feedback").textContent = "";
     document.getElementById("settings-modal").classList.add("open");
   }
@@ -1950,7 +2084,7 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
 
   function saveApiSettings() {
     const key = document.getElementById("input-gemini-key").value.trim();
-    const model = document.getElementById("select-gemini-model").value;
+    const model = normalizeModelId(document.getElementById("select-gemini-model").value);
     if (key) {
       localStorage.setItem(API_KEY_STORAGE, key);
     } else {
@@ -1972,7 +2106,7 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
 
   async function testApiConnection() {
     const key = document.getElementById("input-gemini-key").value.trim();
-    const model = document.getElementById("select-gemini-model").value;
+    const model = normalizeModelId(document.getElementById("select-gemini-model").value);
     const fb = document.getElementById("api-test-feedback");
     if (!key) {
       fb.innerHTML = `<span style="color:var(--danger);">請先輸入 Gemini API Key 再測試連線。</span>`;
@@ -1980,25 +2114,15 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
     }
     fb.innerHTML = `⏳ 正在測試連線至 ${esc(model)}...`;
     try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: "Reply OK" }] }]
-          })
-        }
-      );
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        throw new Error(err?.error?.message || `HTTP ${resp.status}`);
-      }
+      const { usedModel, switchedFrom } = await callGeminiWithFallback(key, model, {
+        contents: [{ parts: [{ text: "Reply OK" }] }]
+      });
       localStorage.setItem(API_KEY_STORAGE, key);
-      state.settings.model = model;
+      state.settings.model = usedModel;
       saveState();
       updateGlobalCounters();
-      fb.innerHTML = `<span style="color:var(--success); font-weight:700;">✅ 連線成功！金鑰已自動儲存，現在可以無限生成關聯題庫了！</span>`;
+      const switchNote = switchedFrom ? `（已自動升級為最新可用模型 ${esc(usedModel)}）` : `（模型：${esc(usedModel)}）`;
+      fb.innerHTML = `<span style="color:var(--success); font-weight:700;">✅ 連線成功！${switchNote} 金鑰已自動儲存，現在可以無限生成關聯題庫了！</span>`;
     } catch (e) {
       fb.innerHTML = `<span style="color:var(--danger);">❌ 連線失敗：${esc(e.message)}</span>`;
     }
@@ -2039,7 +2163,10 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
         if (Array.isArray(incoming.attempts)) state.attempts = incoming.attempts;
         if (incoming.questionStats) state.questionStats = incoming.questionStats;
         if (incoming.srsState) state.srsState = incoming.srsState;
-        if (incoming.settings) Object.assign(state.settings, incoming.settings);
+        if (incoming.settings) {
+          Object.assign(state.settings, incoming.settings);
+          state.settings.model = normalizeModelId(state.settings.model);
+        }
 
         saveState();
         updateGlobalCounters();
@@ -2105,6 +2232,7 @@ Return ONLY a valid JSON object matching this exact structure (all explanations 
     saveApiSettings,
     clearApiKey,
     testApiConnection,
+    fetchAvailableModels,
     exportBackupJson,
     importBackupJson
   };
