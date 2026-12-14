@@ -1,5 +1,11 @@
 # TOEIC Master Pro — AI 弱點追擊無限出題與跨題關聯多益實戰系統
 
+## 🚀 [👉 點我直接開啟多益練習網站（免安裝、直接用）](https://leo862714519leo-create.github.io/toeic-master/)
+
+> 正式網址：**https://leo862714519leo-create.github.io/toeic-master/**
+
+---
+
 這是一套純前端、免後端伺服器即可部署於 GitHub Pages 的完整多益學習系統，將 **AI 無限出題** 與 **本地跨題知識圖譜** 深度整合。
 
 ## 核心功能
